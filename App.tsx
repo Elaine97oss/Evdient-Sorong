@@ -5,6 +5,10 @@ import { compressImage, generateImageHash, calculateHashSimilarity, blobToBase64
 import { initGoogleDrive, uploadFileToDrive } from './utils/driveUtils';
 import { SOPModal } from './components/SOPModal';
 
+// --- KONFIGURASI GOOGLE DRIVE ---
+// Client ID dari Google Cloud Console
+const GOOGLE_CLIENT_ID = '556624792182-cdbt91p9crljc9nmih3mqndbv80pc22m.apps.googleusercontent.com';
+
 // Declare html2pdf for TypeScript
 declare const html2pdf: any;
 
@@ -74,7 +78,8 @@ const App: React.FC = () => {
     setLoading(true);
     setLoadingMsg("Mengompresi Foto...");
     const newImages: ImageRecord[] = [];
-    // Explicitly type the Map to ensure keys/values are strings, avoiding 'unknown' inference
+    
+    // Explicitly type the new Map to match state type Map<string, string>
     const newHashes = new Map<string, string>(uploadedHashes);
 
     for (let i = 0; i < files.length; i++) {
@@ -154,56 +159,6 @@ const App: React.FC = () => {
     return totalSubJobs === 0 ? 0 : Math.round((filledSubJobs / totalSubJobs) * 100);
   };
 
-  const handleDownloadJSON = () => {
-    const session: SessionData = {
-      version: '2.0',
-      appType: activeTab,
-      period,
-      images
-    };
-    const blob = new Blob([JSON.stringify(session, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `EVIDENT_${activeTab}_${period.bulan}_${period.tahun}.json`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-  };
-
-  const handleLoadJSON = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    
-    const reader = new FileReader();
-    reader.onload = (evt) => {
-        try {
-            const parsed: SessionData = JSON.parse(evt.target?.result as string);
-            if (!parsed.images || !parsed.period) throw new Error("Invalid format");
-            
-            setActiveTab(parsed.appType || 'HK');
-            setPeriod(parsed.period);
-            setImages(parsed.images);
-            
-            // Rebuild Hashes
-            const newMap = new Map<string, string>();
-            const jobs = parsed.appType === 'HK' || !parsed.appType ? JOB_DATA_HK : JOB_DATA_CME; // Fallback
-            parsed.images.forEach(img => {
-                const job = jobs.find(j => j.no === img.jobNo);
-                const sub = job?.sub_pekerjaan[img.subJobIndex];
-                if (sub) newMap.set(img.hash, sub.nama);
-            });
-            setUploadedHashes(newMap);
-            alert("Session berhasil dimuat!");
-        } catch (err) {
-            alert("File session rusak atau tidak valid.");
-        }
-    };
-    reader.readAsText(file);
-    e.target.value = '';
-  };
-
   const handleReset = () => {
     if (confirm("Hapus semua data dan mulai baru?")) {
       setImages([]);
@@ -213,24 +168,31 @@ const App: React.FC = () => {
   };
 
   const handleConnectDrive = () => {
-    // We use the Token Model for a simpler client-side flow
-    const client = window.google.accounts.oauth2.initTokenClient({
-      client_id: (window as any).tempClientId || 'YOUR_CLIENT_ID', 
-      scope: 'https://www.googleapis.com/auth/drive.file',
-      callback: (response: any) => {
-        if (response.access_token) {
-          setDriveToken(response.access_token);
-          handleGenerateAndUploadPDF(response.access_token);
-        }
-      },
-    });
-    client.requestAccessToken();
+    initTokenClient(GOOGLE_CLIENT_ID);
+  };
+
+  const initTokenClient = (clientId: string) => {
+    try {
+        const client = window.google.accounts.oauth2.initTokenClient({
+            client_id: clientId, 
+            scope: 'https://www.googleapis.com/auth/drive.file',
+            callback: (response: any) => {
+                if (response.access_token) {
+                    setDriveToken(response.access_token);
+                    handleGenerateAndUploadPDF(response.access_token);
+                }
+            },
+        });
+        client.requestAccessToken();
+    } catch (error) {
+        alert("Gagal menginisialisasi Google Sign-In. Pastikan Origin (http://localhost:3000) sudah ditambahkan di Google Cloud Console.");
+    }
   };
 
   const handleGenerateAndUploadPDF = async (token: string) => {
     if (!contentRef.current) return;
     setLoading(true);
-    setLoadingMsg("Membuat PDF (Mohon tunggu)...");
+    setLoadingMsg("1/2: Membuat PDF dari Laporan...");
 
     try {
         // 1. Generate PDF Blob from DOM
@@ -251,15 +213,15 @@ const App: React.FC = () => {
         element.classList.remove('generating-pdf');
 
         // 2. Upload to Drive
-        setLoadingMsg("Mengupload ke Google Drive...");
+        setLoadingMsg("2/2: Mengupload PDF ke Google Drive...");
         const fileName = opt.filename;
         
         await uploadFileToDrive(token, pdfBlob, fileName, 'application/pdf');
         
-        alert(`Berhasil! File ${fileName} telah tersimpan di Google Drive Anda.`);
+        alert(`SUKSES! \nFile "${fileName}" telah berhasil disimpan ke Google Drive Anda.`);
     } catch (error) {
         console.error(error);
-        alert("Terjadi kesalahan saat membuat PDF atau upload. Coba lagi.");
+        alert("Terjadi kesalahan saat upload. \nPastikan pop-up tidak diblokir dan Anda telah memberikan izin akses Drive.");
     } finally {
         setLoading(false);
     }
@@ -293,13 +255,7 @@ const App: React.FC = () => {
             
              <div className="flex gap-2">
                 <button 
-                    onClick={() => {
-                        const clientId = prompt("Masukkan Google Client ID Project Anda (Hanya sekali):");
-                        if(clientId) {
-                            (window as any).tempClientId = clientId;
-                            handleConnectDrive();
-                        }
-                    }}
+                    onClick={handleConnectDrive}
                     className="px-3 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 font-medium text-sm flex items-center gap-2 shadow-sm"
                 >
                     <svg className="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M12.01 1.993C6.486 2.007 2.007 6.486 1.993 12.01c.007 2.27.76 4.385 2.04 6.098l4.02-6.983L5.02 5.968a9.96 9.96 0 0 1 6.99-3.975zM12 22.007c5.524-.014 10.003-4.493 10.017-10.017a9.96 9.96 0 0 1-2.04-6.098l-4.02 6.983 3.033 5.157a9.96 9.96 0 0 1-6.99 3.975zM12.007 12l-3.033-5.157-3.957 6.852a8.03 8.03 0 0 0 6.99 3.975 8.03 8.03 0 0 0 6.99-3.975l-3.957-6.852z"/></svg>
