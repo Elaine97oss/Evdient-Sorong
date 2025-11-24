@@ -34,27 +34,43 @@ const App: React.FC = () => {
   
   // Initialize Auto-Save Load
   useEffect(() => {
-    const savedData = localStorage.getItem('evident_autosave');
-    if (savedData) {
-      try {
-        const parsed: SessionData = JSON.parse(savedData);
-        setActiveTab(parsed.appType);
-        setPeriod(parsed.period);
-        setImages(parsed.images);
+    try {
+      const savedData = localStorage.getItem('evident_autosave');
+      if (savedData) {
+        const parsed = JSON.parse(savedData);
         
-        // Rebuild hash map
-        const newMap = new Map<string, string>();
-        const jobs = parsed.appType === 'HK' ? JOB_DATA_HK : JOB_DATA_CME;
-        parsed.images.forEach(img => {
-          // Find location name based on job data (simplified for restoration)
-          const job = jobs.find(j => j.no === img.jobNo);
-          const sub = job?.sub_pekerjaan[img.subJobIndex];
-          if (sub) newMap.set(img.hash, sub.nama);
-        });
-        setUploadedHashes(newMap);
-      } catch (e) {
-        console.error("Failed to load autosave", e);
+        // Basic validation to prevent crash if data is corrupt
+        if (parsed && typeof parsed === 'object') {
+            if (parsed.appType === 'HK' || parsed.appType === 'CME') {
+                setActiveTab(parsed.appType);
+            }
+            if (parsed.period) {
+                setPeriod(parsed.period);
+            }
+            
+            if (Array.isArray(parsed.images)) {
+                setImages(parsed.images);
+                
+                // Rebuild hash map safely
+                const newMap = new Map<string, string>();
+                const appType = parsed.appType === 'CME' ? 'CME' : 'HK';
+                const jobs = appType === 'HK' ? JOB_DATA_HK : JOB_DATA_CME;
+                
+                parsed.images.forEach((img: ImageRecord) => {
+                    const job = jobs.find(j => j.no === img.jobNo);
+                    const sub = job?.sub_pekerjaan[img.subJobIndex];
+                    if (sub && img.hash) {
+                        newMap.set(img.hash, sub.nama);
+                    }
+                });
+                setUploadedHashes(newMap);
+            }
+        }
       }
+    } catch (e) {
+      console.error("Failed to load autosave", e);
+      // Optional: Clear corrupted data to prevent persistent errors
+      // localStorage.removeItem('evident_autosave');
     }
   }, []);
 
