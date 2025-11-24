@@ -28,7 +28,7 @@ export const initGoogleDrive = (clientId: string, apiKey: string) => {
   });
 };
 
-export const uploadFileToDrive = async (accessToken: string, fileContent: string, fileName: string, mimeType = 'application/json') => {
+export const uploadFileToDrive = async (accessToken: string, fileContent: string | Blob, fileName: string, mimeType = 'application/json') => {
   const metadata = {
     name: fileName,
     mimeType: mimeType,
@@ -36,7 +36,13 @@ export const uploadFileToDrive = async (accessToken: string, fileContent: string
 
   const form = new FormData();
   form.append('metadata', new Blob([JSON.stringify(metadata)], { type: 'application/json' }));
-  form.append('file', new Blob([fileContent], { type: mimeType }));
+  
+  // Jika fileContent sudah Blob (PDF), gunakan langsung. Jika string (JSON), bungkus jadi Blob.
+  const contentBlob = fileContent instanceof Blob 
+    ? fileContent 
+    : new Blob([fileContent], { type: mimeType });
+
+  form.append('file', contentBlob);
 
   const response = await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart', {
     method: 'POST',
@@ -45,6 +51,10 @@ export const uploadFileToDrive = async (accessToken: string, fileContent: string
     },
     body: form,
   });
+
+  if (!response.ok) {
+    throw new Error(`Upload failed: ${response.statusText}`);
+  }
 
   return await response.json();
 };
